@@ -5,7 +5,6 @@ use warnings;
 
 use ExtUtils::MakeMaker;
 
-# File::Temp 0.2308+ is required to avoid flock bugs
 WriteMakefile(
   NAME         => 'Mojolicious::Plugin::Status',
   VERSION_FROM => 'lib/Mojolicious/Plugin/Status.pm',
@@ -29,6 +28,6 @@ WriteMakefile(
       x_IRC => {url => 'irc://irc.libera.chat/#mojo', web => 'https://web.libera.chat/#mojo'}
     },
   },
-  PREREQ_PM => {Mojolicious => '9.11', 'BSD::Resource' => 0, 'Sereal' => 0, 'File::Map' => 0, 'File::Temp' => '0.2308'},
+  PREREQ_PM => {Mojolicious => '9.11', 'BSD::Resource' => 0, 'File::Map' => 0},
   test      => {TESTS       => 't/*.t'}
 );

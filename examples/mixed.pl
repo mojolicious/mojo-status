@@ -20,6 +20,12 @@ get '/superslow' => sub ($c) {
   Mojo::IOLoop->timer(31 => sub { $c->redirect_to('dashboard') });
 };
 
+# Blocks the whole worker, and will be visible as such in the server status ui
+get '/block' => sub ($c) {
+  sleep 10;
+  $c->redirect_to('dashboard');
+};
+
 get '/subprocess' => sub ($c) {
   $c->inactivity_timeout(3600);
 
@@ -47,6 +53,7 @@ __DATA__
 <%= link_to Chat       => 'chat' %>
 <%= link_to Slow       => 'slow' %>
 <%= link_to Superslow  => 'superslow' %>
+<%= link_to Block      => 'block' %>
 <%= link_to Subprocess => 'subprocess' %>
 <%= link_to Status     => 'mojo_status' %>
 

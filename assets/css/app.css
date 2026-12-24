@@ -1,0 +1,582 @@
+:root {
+  --status-fg: #1f2328;
+  --status-fg-emphasis: #24292f;
+  --status-fg-muted: #57606a;
+  --status-fg-disabled: #8c959f;
+  --status-canvas: #ffffff;
+  --status-canvas-subtle: #f6f8fa;
+  --status-canvas-tint: #eef2f5;
+  --status-neutral-bg: #eaeef2;
+  --status-border: #d0d7de;
+  --status-border-muted: #d8dee4;
+  --status-accent: #0969da;
+  --status-accent-strong: #0550ae;
+  --status-accent-bg: #ddf4ff;
+  --status-accent-border: #b6e3ff;
+  --status-danger: #cf222e;
+  --status-danger-bg: #ffebe9;
+  --status-danger-border: #ffcecb;
+  --status-success: #1a7f37;
+  --status-success-bg: #e6ffec;
+  --status-success-border: #4ac26b66;
+  --status-attention: #9a6700;
+  --status-attention-bg: #fff8c5;
+  --status-attention-border: #d4a72c66;
+  --status-chart-1: #11766d;
+  --status-chart-2: #3c65ae;
+  --status-chart-5: #b4524e;
+  --status-chart-7: #a77a2c;
+  --status-navbar-bg: #f8f9fa;
+  --status-footer-bg: #f2ece9;
+  --status-footer-fg: #666;
+  --status-footer-link-hover: #000;
+  --status-footer-shadow: #ddd;
+
+  --status-accent-rgb: 9, 105, 218;
+  --status-neutral-alt-rgb: 110, 119, 129;
+}
+[data-bs-theme='dark'] {
+  --status-fg: #e6edf3;
+  --status-fg-emphasis: #f0f6fc;
+  --status-fg-muted: #9198a1;
+  --status-fg-disabled: #6e7681;
+  --status-canvas: #0d1117;
+  --status-canvas-subtle: #151b23;
+  --status-canvas-tint: #21262d;
+  --status-neutral-bg: #262c36;
+  --status-border: #3d444d;
+  --status-border-muted: #30363d;
+  --status-accent: #58a6ff;
+  --status-accent-strong: #79c0ff;
+  --status-accent-bg: rgba(88, 166, 255, 0.15);
+  --status-accent-border: rgba(88, 166, 255, 0.4);
+  --status-danger: #f85149;
+  --status-danger-bg: rgba(248, 81, 73, 0.15);
+  --status-danger-border: rgba(248, 81, 73, 0.4);
+  --status-success: #3fb950;
+  --status-success-bg: rgba(46, 160, 67, 0.15);
+  --status-success-border: rgba(46, 160, 67, 0.4);
+  --status-attention: #d29922;
+  --status-attention-bg: rgba(187, 128, 9, 0.15);
+  --status-attention-border: rgba(187, 128, 9, 0.4);
+  --status-chart-1: #5bc4af;
+  --status-chart-2: #84adf4;
+  --status-chart-5: #cf7470;
+  --status-chart-7: #d3a35b;
+  --status-navbar-bg: #010409;
+  --status-footer-bg: #0d1117;
+  --status-footer-fg: #9198a1;
+  --status-footer-link-hover: #e6edf3;
+
+  --status-accent-rgb: 88, 166, 255;
+  --status-neutral-alt-rgb: 110, 118, 129;
+}
+
+/* Bootstrap follows the same palette in dark mode */
+html[data-bs-theme='dark'] {
+  --bs-body-bg: var(--status-canvas);
+  --bs-body-bg-rgb: 13, 17, 23;
+  --bs-body-color: var(--status-fg);
+  --bs-body-color-rgb: 230, 237, 243;
+  --bs-emphasis-color: #f0f6fc;
+  --bs-emphasis-color-rgb: 240, 246, 252;
+  --bs-secondary-bg: var(--status-canvas-tint);
+  --bs-tertiary-bg: var(--status-canvas-subtle);
+  --bs-border-color: var(--status-border);
+  --bs-link-color: var(--status-accent);
+  --bs-link-color-rgb: var(--status-accent-rgb);
+  --bs-link-hover-color: var(--status-accent-strong);
+  --bs-link-hover-color-rgb: 121, 192, 255;
+  --bs-primary-text-emphasis: var(--status-accent);
+  --bs-success-text-emphasis: var(--status-success);
+  --bs-danger-text-emphasis: var(--status-danger);
+  --bs-warning-text-emphasis: var(--status-attention);
+  --bs-info-text-emphasis: var(--status-accent-strong);
+  --bs-primary-bg-subtle: var(--status-accent-bg);
+  --bs-success-bg-subtle: var(--status-success-bg);
+  --bs-danger-bg-subtle: var(--status-danger-bg);
+  --bs-warning-bg-subtle: var(--status-attention-bg);
+  --bs-info-bg-subtle: var(--status-accent-bg);
+  --bs-primary-border-subtle: var(--status-accent-border);
+  --bs-success-border-subtle: var(--status-success-border);
+  --bs-danger-border-subtle: var(--status-danger-border);
+  --bs-warning-border-subtle: var(--status-attention-border);
+  --bs-info-border-subtle: var(--status-accent-border);
+}
+
+#status {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Navbar (darker than the page in dark mode, so it frames the content) */
+.status-navbar {
+  background-color: var(--status-navbar-bg);
+}
+.status-brand {
+  margin-right: 1.25rem;
+}
+
+/* Two position switch, the dimmed glyph on the far side shows where it goes */
+.status-theme-toggle {
+  align-items: center;
+  background: var(--status-canvas-subtle);
+  border: 1px solid var(--status-border);
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  height: 22px;
+  justify-content: space-between;
+  padding: 0 4px;
+  position: relative;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+  width: 44px;
+}
+.status-theme-toggle > i {
+  color: var(--status-fg-disabled);
+  font-size: 10px;
+}
+.status-theme-toggle-knob {
+  align-items: center;
+  background: var(--status-canvas);
+  border: 1px solid var(--status-border);
+  border-radius: 50%;
+  color: var(--status-fg-muted);
+  display: flex;
+  font-size: 10px;
+  height: 18px;
+  justify-content: center;
+  left: 1px;
+  position: absolute;
+  top: 1px;
+  transition:
+    transform 0.18s ease,
+    color 0.15s;
+  width: 18px;
+}
+.status-theme-toggle.is-dark .status-theme-toggle-knob {
+  transform: translateX(22px);
+}
+.status-theme-toggle:hover,
+.status-theme-toggle:hover .status-theme-toggle-knob {
+  border-color: var(--status-accent);
+  color: var(--status-accent);
+}
+.status-theme-toggle:focus-visible {
+  border-color: var(--status-accent);
+  box-shadow: 0 0 0 3px rgba(var(--status-accent-rgb), 0.3);
+  outline: none;
+}
+
+/* State chips */
+.status-state {
+  border: 1px solid;
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 0.05rem 0.55rem;
+  white-space: nowrap;
+}
+.status-state-active {
+  background: var(--status-accent-bg);
+  border-color: var(--status-accent-border);
+  color: var(--status-accent);
+}
+.status-state-blocked {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+  color: var(--status-danger);
+}
+.status-state-idle {
+  background: var(--status-neutral-bg);
+  border-color: rgba(var(--status-neutral-alt-rgb), 0.4);
+  color: var(--status-fg-muted);
+}
+.status-state-success {
+  background: var(--status-success-bg);
+  border-color: var(--status-success-border);
+  color: var(--status-success);
+}
+.status-state-warning {
+  background: var(--status-attention-bg);
+  border-color: var(--status-attention-border);
+  color: var(--status-attention);
+}
+
+/* Footer (the pinstripe texture only exists in light) */
+.status-footer {
+  background: url(../images/pinstripe-light.png);
+  background-color: var(--status-footer-bg);
+  box-shadow: inset 0 10px 10px -5px var(--status-footer-shadow);
+  color: var(--status-footer-fg);
+  font-size: 14px;
+}
+.status-footer a {
+  color: var(--status-footer-fg);
+}
+.status-footer a:hover {
+  color: var(--status-footer-link-hover);
+  text-decoration: none;
+}
+.status-social a {
+  font-size: 1.5em;
+  padding: 0.2em;
+}
+[data-bs-theme='dark'] .status-footer {
+  background-image: none;
+  border-top: 1px solid var(--status-border);
+  box-shadow: none;
+}
+
+/* Tiles */
+.status-dashboard {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.status-tile {
+  --status-tile-hue: var(--status-chart-2);
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--status-tile-hue) 7%, transparent), transparent),
+    color-mix(in srgb, var(--status-canvas) 75%, transparent);
+  border: 1px solid var(--status-border-muted);
+  border-radius: 0.5rem;
+  color: color-mix(in srgb, var(--status-fg) 82%, var(--status-tile-hue));
+  min-width: 0;
+  padding: clamp(0.9rem, 1.5vw, 1.25rem);
+}
+.status-tile-label {
+  color: var(--status-fg-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.status-tile-value,
+.status-chart-total {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  letter-spacing: -0.04em;
+}
+.status-number-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  justify-content: space-between;
+  min-height: 122px;
+  position: relative;
+}
+.status-tile-value {
+  font-size: 2.5rem;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+.status-tile-detail {
+  color: var(--status-fg-muted);
+  font-size: 1.1rem;
+  letter-spacing: 0;
+}
+
+/* The arc fills the right side of the tile like the charts fill theirs */
+.status-workers-arc {
+  bottom: 0.9rem;
+  height: calc(100% - 1.8rem);
+  max-height: 96px;
+  position: absolute;
+  right: 0.9rem;
+}
+.status-workers-segment {
+  fill: none;
+  stroke: color-mix(in srgb, var(--status-tile-hue) 18%, var(--status-border-muted));
+  stroke-width: 4;
+  transition: stroke 0.6s ease;
+}
+.status-workers-active {
+  stroke: var(--status-tile-hue);
+}
+.status-workers-blocked {
+  stroke: var(--status-chart-5);
+}
+
+/* Charts */
+.status-chart-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  grid-column: span 2;
+}
+.status-chart-header {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  justify-content: space-between;
+}
+.status-chart-header > span,
+.status-chart-axis,
+.status-chart-caption {
+  color: var(--status-fg-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.status-chart-totals {
+  display: flex;
+  gap: 1.75rem;
+}
+.status-chart-total {
+  font-size: 2rem;
+  line-height: 1.1;
+  margin-top: 0.25rem;
+}
+.status-chart-caption::before {
+  border-top: 2px solid var(--status-tile-hue);
+  content: '';
+  display: inline-block;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+  width: 0.9rem;
+}
+.status-chart-caption-p95::before {
+  border-color: var(--status-chart-1);
+  border-top-style: dashed;
+}
+.status-chart-caption-errors::before {
+  border-color: var(--status-chart-5);
+  border-top-style: dashed;
+}
+.status-chart {
+  flex: 1 1 72px;
+  height: auto;
+  min-height: 72px;
+  overflow: visible;
+  width: 100%;
+}
+.status-chart-baseline {
+  stroke: var(--status-border-muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.status-chart-line {
+  fill: none;
+  stroke: var(--status-tile-hue);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.status-chart-line-p95 {
+  stroke: var(--status-chart-1);
+  stroke-dasharray: 4 3;
+}
+.status-chart-line-errors {
+  stroke: var(--status-chart-5);
+  stroke-dasharray: 4 3;
+}
+.status-chart-axis {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* Responses */
+.status-responses-tile {
+  grid-column: 1 / -1;
+}
+.status-responses-track {
+  background: color-mix(in srgb, var(--status-tile-hue) 12%, transparent);
+  border-radius: 2px;
+  display: flex;
+  height: 10px;
+  margin: 0.6rem 0;
+  overflow: hidden;
+}
+.status-responses-bar {
+  background: var(--status-responses-hue);
+  flex-basis: 0;
+  transition: flex-grow 0.6s ease;
+}
+.status-responses-legend {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+  gap: 0.25rem 2rem;
+  margin: 0;
+}
+.status-responses-legend > div {
+  display: flex;
+  gap: 0.4rem;
+}
+.status-responses-legend dt {
+  font-weight: 500;
+}
+.status-responses-legend dt::before {
+  background: var(--status-responses-hue);
+  border-radius: 2px;
+  content: '';
+  display: inline-block;
+  height: 0.6rem;
+  margin-right: 0.4rem;
+  width: 0.6rem;
+}
+.status-responses-legend dd {
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.status-responses-legend dd span {
+  color: var(--status-fg-muted);
+}
+.status-responses-success {
+  --status-responses-hue: var(--status-chart-1);
+}
+.status-responses-redirect {
+  --status-responses-hue: var(--status-chart-2);
+}
+.status-responses-client {
+  --status-responses-hue: var(--status-chart-7);
+}
+.status-responses-server {
+  --status-responses-hue: var(--status-chart-5);
+}
+
+/* Tables */
+.status-panel {
+  background: var(--status-canvas);
+  border: 1px solid var(--status-border);
+  border-radius: 6px;
+  color: var(--status-fg-emphasis);
+  font-size: 0.875rem;
+  margin-top: 1rem;
+}
+.status-panel-header {
+  background: var(--status-canvas-subtle);
+  border-bottom: 1px solid var(--status-border-muted);
+  border-radius: 6px 6px 0 0;
+  padding: 0.55rem 0.75rem;
+}
+.status-panel-header i {
+  color: var(--status-success);
+  margin-right: 0.35rem;
+}
+.status-table-wrap {
+  overflow-x: auto;
+}
+.status-table.table {
+  margin: 0;
+}
+.status-table thead th {
+  background: var(--status-canvas);
+  border-bottom: 1px solid var(--status-border-muted);
+  color: var(--status-fg-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  white-space: nowrap;
+}
+.status-table tbody td {
+  background: transparent;
+  border-color: var(--status-border-muted);
+  color: var(--status-fg-muted);
+  padding: 0.6rem 0.75rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.status-table > tbody:last-child > tr:last-child > td {
+  border-bottom: 0;
+}
+.status-table .status-number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.status-table tbody .status-slow {
+  color: var(--status-attention);
+  font-weight: 600;
+}
+/* Takes all the space that is left, long targets get cut off instead of moving the other columns around */
+.status-table .status-target {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+.status-table .status-target code {
+  color: var(--status-fg);
+}
+.status-elapsed,
+.status-more {
+  font-size: 0.8125rem;
+}
+.status-elapsed {
+  font-variant-numeric: tabular-nums;
+  margin-right: 0.5rem;
+}
+.status-more {
+  margin-left: 0.5rem;
+}
+.status-token {
+  background: var(--status-canvas-subtle);
+  border: 1px solid var(--status-border);
+  border-radius: 6px;
+  color: var(--status-fg-muted);
+  display: inline-block;
+  font-family: var(--bs-font-monospace);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  padding: 0.1rem 0.4rem;
+}
+.status-table .status-details > td {
+  background: var(--status-canvas-subtle);
+  padding: 0 0.75rem 0.5rem 2rem;
+}
+.status-details .status-table thead th {
+  background: transparent;
+}
+.status-details-toggle {
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--status-fg-muted);
+  line-height: 1;
+  padding: 0.3rem 0.45rem;
+}
+.status-details-toggle:hover,
+.status-details-toggle:focus-visible {
+  background: var(--status-canvas-subtle);
+  color: var(--status-accent-strong);
+}
+.status-details-toggle i {
+  font-size: 11px;
+  transition: transform 150ms ease-out;
+}
+.status-details-toggle[aria-expanded='true'] i {
+  transform: rotate(90deg);
+}
+.status-table .status-empty {
+  font-weight: 600;
+  padding: 2.5rem 0;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-workers-segment,
+  .status-responses-bar,
+  .status-details-toggle i {
+    transition: none;
+  }
+}
+@media (max-width: 991.98px) {
+  .status-dashboard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .status-table .status-target {
+    max-width: none;
+    min-width: 16rem;
+  }
+}
+@media (max-width: 575.98px) {
+  .status-dashboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .status-chart-tile {
+    grid-column: span 1;
+  }
+}

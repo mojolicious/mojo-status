@@ -2,6 +2,7 @@
 *~
 !.gitignore
 !.perltidyrc
+!.prettierrc.json
 !.travis.yml
 /blib
 /pm_to_blib
@@ -11,3 +12,4 @@
 !MANIFEST.SKIP
 /META.*
 /MYMETA.*
+node_modules

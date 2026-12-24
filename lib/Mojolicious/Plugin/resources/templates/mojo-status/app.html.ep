@@ -1,0 +1,23 @@
+% my $config = {
+%   codename    => $Mojolicious::CODENAME,
+%   csrfToken   => csrf_token,
+%   data        => url_for('current', format => 'json')->to_string,
+%   mojolicious => $Mojolicious::VERSION,
+%   reset       => url_for('mojo_status_reset')->to_string,
+%   returnTo    => url_for($return_to)->to_string,
+%   slowest     => $mojo_status->{limit},
+%   version     => $Mojolicious::Plugin::Status::VERSION
+% };
+% my $theme = ($c->cookie('mojo_status_theme') // '') eq 'dark' ? 'dark' : 'light';
+<!doctype html>
+<html lang="en" data-bs-theme="<%= $theme %>">
+  <head>
+    <title>Server Status</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    %= stylesheet url_for('/mojo-status/app/status.css')->query(v => $Mojolicious::Plugin::Status::VERSION)
+    %= javascript url_for('/mojo-status/app/status.js')->query(v => $Mojolicious::Plugin::Status::VERSION), type => 'module'
+  </head>
+  <body>
+    <div id="status" data-config="<%= Mojo::JSON::to_json $config %>"></div>
+  </body>
+</html>

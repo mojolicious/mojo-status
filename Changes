@@ -1,4 +1,17 @@
 
+2.0  2026-12-25
+  - Rewritten from scratch with a new lock-free storage backend, the overhead no longer grows with the number of
+    connections, and workers do not have to wait for each other anymore.
+  - Replaced the ui with a new Vue.js based single page app that updates every second, with a dark mode, and charts for
+    throughput and latency.
+  - Added support for identifying blocked workers and measuring event loop lag.
+  - Removed Mojo::MemoryMap and Mojo::MemoryMap::Writer.
+  - Removed Sereal and File::Temp dependencies.
+  - Changed JSON format, workers now contain active requests instead of connections, slowest requests are not sorted and
+    can contain multiple entries for the same path.
+  - Changed the reset feature to use a POST request with CSRF protection, and to include the number of processed requests.
+  - Changed the time of slowest requests to include sending the response.
+
 1.18  2021-03-24
 
 1.17  2021-03-23

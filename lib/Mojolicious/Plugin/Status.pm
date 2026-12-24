@@ -2,15 +2,30 @@ package Mojolicious::Plugin::Status;
 use Mojo::Base 'Mojolicious::Plugin';
 
 use BSD::Resource qw(getrusage);
-use Time::HiRes qw(time);
-use Mojo::File qw(path);
+use List::Util    qw(max);
+use Mojo::File    qw(path);
 use Mojo::IOLoop;
-use Mojo::MemoryMap;
-use Mojo::Util qw(humanize_bytes);
+use Mojo::JSON                              qw(decode_json encode_json);
+use Mojo::Util                              qw(steady_time);
+use Mojolicious::Plugin::Status::Scoreboard qw(ACTIVE BUCKETS CONNECTIONS CPU LAG LATENCY PROCESSED REQUESTS RSS);
+use Scalar::Util                            qw(weaken);
+use Time::HiRes                             qw(time);
 
 use constant MACOS => $^O eq 'darwin';
 
-our $VERSION = '1.18';
+# Seconds between updates, and for how long to publish activity after the server status ui has asked for it
+use constant {INTERVAL => 1, WATCH => 10};
+
+# Most active requests to publish per worker, and characters of values from the client to keep
+use constant {MAX_ACTIVITY => 200, MAX_CLIENT => 64, MAX_TARGET => 512};
+
+# Files of the server status ui should not show up in its own statistics
+use constant ASSETS => 'GET /mojo-status/app/';
+
+# Latency buckets grow by the square root of 2, starting with 0.1 milliseconds
+use constant BUCKET_FACTOR => 2 / log 2;
+
+our $VERSION = '2.0';
 
 sub register {
   my ($self, $app, $config) = @_;
@@ -18,11 +33,15 @@ sub register {
   # Config
   my $prefix = $config->{route} // $app->routes->any('/mojo-status');
   $prefix->to(return_to => $config->{return_to} // '/');
-  $self->{slowest} = $config->{slowest} // 10;
+  $self->{limit} = $config->{slowest} // 10;
 
-  # Initialize cache
-  my $map = $self->{map} = Mojo::MemoryMap->new($config->{size});
-  $map->writer->store({processed => 0, started => time, stats => _stats(), slowest => []});
+  # Has to be shared by all workers, and therefore needs to exist before they get started
+  $self->{board} = Mojolicious::Plugin::Status::Scoreboard->new($config->{size});
+  @$self{qw(active connections slowest)} = ({}, {}, {});
+
+  # One callback for all requests
+  weaken(my $weak = $self);
+  $self->{finish} = sub { $weak->_finish(shift) };
 
   # Only the two built-in servers are supported for now
   $app->hook(before_server_start => sub { $self->_start(@_) });
@@ -37,233 +56,249 @@ sub register {
   # Routes
   $prefix->get('/' => [format => ['json']] => {format => undef, mojo_status => $self} => \&_dashboard)
     ->name('mojo_status');
+  $prefix->post('/reset' => {mojo_status => $self} => \&_reset)->name('mojo_status_reset');
 }
 
 sub _activity {
-  my $all = shift;
+  my $self = shift;
 
-  # Workers
-  my @table;
-  for my $pid (sort keys %{$all->{workers}}) {
-    my $worker = $all->{workers}{$pid};
-    my $cpu    = sprintf '%.2f', $worker->{utime} + $worker->{stime};
-    my @worker = ($pid, $cpu, humanize_bytes($worker->{maxrss}));
-
-    # Connections
-    my $connections = $worker->{connections};
-    if (keys %$connections) {
-      my $repeat;
-      for my $cid (sort keys %$connections) {
-        my $conn = $connections->{$cid};
-        @worker = ('', '', '') if $repeat++;
-        my $bytes_read    = humanize_bytes $conn->{bytes_read};
-        my $bytes_written = humanize_bytes $conn->{bytes_written};
-        my $rw            = "$bytes_read/$bytes_written";
-        my @conn          = ($conn->{client}, $rw, $conn->{processed});
-
-        # Request
-        if (my $req = $conn->{request}) {
-          my $active = $req->{finished} ? 0 : 1;
-          my ($rid, $proto) = @{$req}{qw(request_id protocol)};
-
-          my $str = "$req->{method} $req->{path}";
-          $str .= "?$req->{query}"    if $req->{query};
-          $str .= " → $req->{status}" if $req->{status};
-
-          my $finished = $active ? time : $req->{finished};
-          my $time     = sprintf '%.2f', $finished - $req->{started};
-          push @table, [@worker, @conn, $rid, $active, $time, $proto, $str];
-        }
-        else { push @table, [@worker, @conn] }
-      }
-    }
-    else { push @table, \@worker }
+  # Nobody should see old activity
+  my $board = $self->{board};
+  unless ($board->watched) {
+    $board->store('activity') if delete $self->{published};
+    return;
   }
 
-  return \@table;
+  my $now    = steady_time;
+  my @active = sort { $a->[1] <=> $b->[1] } values %{$self->{active}};
+  splice @active, MAX_ACTIVITY if @active > MAX_ACTIVITY;
+  $board->store(activity => map { encode_json(_entry($_, $now - $_->[1])) } @active);
+  $self->{published} = 1;
+}
+
+sub _connection {
+  my ($self, $id) = @_;
+
+  # Internal servers can use other event loops
+  my $connections = $self->{connections};
+  return delete $connections->{$id} unless my $stream = Mojo::IOLoop->stream($id);
+  $stream->on(close => sub { delete $connections->{$id} });
 }
 
 sub _dashboard {
   my $c = shift;
-
-  my $map = $c->stash('mojo_status')->{map};
-  if ($c->param('reset')) {
-    $map->writer->change(sub { @{$_}{qw(slowest stats)} = ([], _stats()) });
-    return $c->redirect_to('mojo_status');
-  }
-
-  my $all = $map->writer->fetch;
-  $c->respond_to(
-    html => sub {
-      $c->render(
-        'mojo-status/dashboard',
-        now      => time,
-        usage    => humanize_bytes($map->usage),
-        size     => humanize_bytes($map->size),
-        activity => _activity($all),
-        slowest  => _slowest($all),
-        all      => $all
-      );
-    },
-    json => {json => $all}
-  );
+  _ignore($c);
+  $c->respond_to(html => {template => 'mojo-status/app'}, json => \&_data);
 }
 
-sub _read_write {
-  my ($all, $id) = @_;
-  return unless my $stream = Mojo::IOLoop->stream($id);
-  @{$all->{workers}{$$}{connections}{$id}}{qw(bytes_read bytes_written)}
-    = ($stream->bytes_read, $stream->bytes_written);
+sub _data {
+  my $c = shift;
+
+  # This worker does not have to wait for its next update
+  my $self  = $c->stash('mojo_status');
+  my $board = $self->{board};
+  $board->watch(WATCH);
+  $self->_publish;
+
+  # Workers have already encoded most of the data
+  my $all     = $board->snapshot;
+  my @workers = map {
+    my $activity = delete $_->{activity};
+    my $worker   = encode_json $_;
+    chop $worker;
+    qq{"$_->{pid}":$worker,"requests":[$activity]\}};
+  } @{$all->{workers}};
+  my %stats;
+  @stats{qw(info success redirect client_error server_error)} = @{$all->{responses}};
+  my $json = encode_json {
+    latency   => $all->{latency},
+    now       => time,
+    processed => $all->{processed},
+    started   => $all->{started},
+    stats     => {started => $all->{reset}, %stats}
+  };
+  chop $json;
+  $json .= ',"slowest":[' . join(',', @{$all->{slowest}}) . '],"workers":{' . join(',', @workers) . '}}';
+
+  $c->res->headers->cache_control('no-store');
+  $c->render(data => $json, format => 'json');
+}
+
+sub _entry {
+  my ($active, $time) = @_;
+
+  my ($tx, undef, $request) = @$active;
+  my ($method, $path) = split / /, $request, 2;
+  my $req   = $tx->req;
+  my $proto = $tx->is_websocket ? 'ws' : 'http';
+  $proto .= 's' if $req->is_secure;
+  my $stream = Mojo::IOLoop->stream($tx->connection);
+
+  return {
+    client     => substr($tx->remote_address // '', 0, MAX_CLIENT),
+    method     => $method,
+    path       => $path // '',
+    protocol   => $proto,
+    query      => substr($req->url->query->to_string, 0, MAX_TARGET),
+    read       => $stream ? $stream->bytes_read : 0,
+    request_id => $req->request_id,
+    started    => time - $time,
+    status     => $tx->res->code,
+    time       => $time,
+    worker     => $$,
+    written    => $stream ? $stream->bytes_written : 0
+  };
+}
+
+sub _finish {
+  my ($self, $tx) = @_;
+
+  return unless my $active = delete $self->{active}{$tx->connection};
+
+  my $board   = $self->{board};
+  my $numbers = $board->numbers;
+  $numbers->[REQUESTS]++;
+  $numbers->[PROCESSED]++;
+  my $class = int(($tx->res->code // 0) / 100);
+  $numbers->[PROCESSED + $class]++ if $class >= 1 && $class <= 5;
+
+  # WebSockets are supposed to be open for a long time
+  unless ($tx->is_websocket) {
+    my $time   = steady_time - $active->[1];
+    my $bucket = $time > 0.0001 ? int(log($time * 10000) * BUCKET_FACTOR) : 0;
+    $numbers->[LATENCY + ($bucket < BUCKETS ? $bucket : BUCKETS - 1)]++;
+    $self->_slowest($active, $time);
+  }
+
+  $board->save;
+}
+
+# The server status ui should not show up in its own statistics, or get blamed for blocking a worker
+sub _ignore {
+  my $c    = shift;
+  my $self = $c->stash('mojo_status');
+  delete $self->{active}{$c->tx->connection // ''};
+  $self->{board}->breadcrumb(0, '');
+  return $self;
+}
+
+sub _publish {
+  my $self = shift;
+
+  # The manager might not have assigned a slot yet
+  my $board = $self->{board};
+  unless ($board->owned) {
+    return unless $board->claim;
+    $self->_rank(@{decode_json('[' . $board->load('slowest') . ']')});
+  }
+
+  $self->{slowest} = {} if $board->touch;
+  my $numbers = $board->numbers;
+  my ($utime, $stime, $maxrss) = getrusage;
+  $numbers->[CPU] = $utime + $stime;
+
+  # macOS actually returns bytes instead of kilobytes
+  $numbers->[RSS]         = MACOS ? $maxrss : $maxrss * 1024;
+  $numbers->[CONNECTIONS] = keys %{$self->{connections}};
+  $numbers->[ACTIVE]      = keys %{$self->{active}};
+  $self->_activity;
+  $board->save;
+}
+
+sub _rank {
+  my ($self, @entries) = @_;
+
+  # Only the slowest request for every method and path
+  my $slowest = $self->{slowest};
+  for my $entry (@entries) {
+    my $request = "$entry->{method} $entry->{path}";
+    $slowest->{$request} = $entry if !$slowest->{$request} || $slowest->{$request}{time} < $entry->{time};
+  }
+
+  my @requests = sort { $slowest->{$b}{time} <=> $slowest->{$a}{time} } keys %$slowest;
+  delete @$slowest{splice @requests, $self->{limit}} if @requests > $self->{limit};
+  $self->{threshold} = @requests ? $slowest->{$requests[-1]}{time} : 0;
+  $self->{board}->store(slowest => map { encode_json($slowest->{$_}) } @requests);
 }
 
 sub _request {
   my ($self, $c) = @_;
 
-  # Request start
-  my $tx    = $c->tx;
-  my $id    = $tx->connection;
-  my $req   = $tx->req;
-  my $url   = $req->url->to_abs;
-  my $proto = $tx->is_websocket ? 'ws' : 'http';
-  $proto .= 's' if $req->is_secure;
-  $self->{map}->writer->change(sub {
-    $_->{workers}{$$}{connections}{$id}{request} = {
-      request_id => $req->request_id,
-      method     => $req->method,
-      protocol   => $proto,
-      path       => $url->path->to_abs_string,
-      query      => $url->query->to_string,
-      started    => time
-    };
-    _read_write($_, $id);
-    $_->{workers}{$$}{connections}{$id}{client} = $tx->remote_address;
-  });
+  my $tx = $c->tx;
+  return unless defined(my $id = $tx->connection);
 
-  # Request end
-  $tx->on(
-    finish => sub {
-      my $tx = shift;
-      $self->{map}->writer->change(sub {
-        return unless my $worker = $_->{workers}{$$};
-
-        my $code = $tx->res->code || 0;
-        if    ($code > 499) { $_->{stats}{server_error}++ }
-        elsif ($code > 399) { $_->{stats}{client_error}++ }
-        elsif ($code > 299) { $_->{stats}{redirect}++ }
-        elsif ($code > 199) { $_->{stats}{success}++ }
-        elsif ($code)       { $_->{stats}{info}++ }
-
-        @{$worker->{connections}{$id}{request}}{qw(finished status)} = (time, $code);
-        $worker->{connections}{$id}{processed}++;
-        $worker->{processed}++;
-        $_->{processed}++;
-      });
-    }
-  );
+  # Everything else is only looked up if it is actually needed
+  my $req     = $tx->req;
+  my $request = substr $req->method . ' ' . $req->url->path->to_abs_string, 0, MAX_TARGET;
+  return if index($request, ASSETS) == 0;
+  my $now = steady_time;
+  $self->{active}{$id} = [$tx, $now, $request];
+  $self->{board}->breadcrumb($now, $request);
+  $self->{connections}{$id}++ or $self->_connection($id);
+  $tx->on(finish => $self->{finish});
 }
 
-sub _rendered {
-  my ($self, $c) = @_;
+sub _reset {
+  my $c = shift;
 
-  my $id = $c->tx->connection;
-  $self->{map}->writer->change(sub {
-    return unless my $conn = $_->{workers}{$$}{connections}{$id};
-    return unless my $req  = $conn->{request};
-    $req->{time} = time - $req->{started};
-    @{$req}{qw(client status worker)} = ($conn->{client}, $c->res->code, $$);
+  my $v = $c->validation;
+  return $c->render(json => {error => 'Bad CSRF token'}, status => 403) if $v->csrf_protect->has_error('csrf_token');
 
-    my $slowest = $_->{slowest};
-    @$slowest = sort { $b->{time} <=> $a->{time} } @$slowest, $req;
-    my %seen;
-    @$slowest = grep { !$seen{"$_->{method} $_->{path}"}++ } @$slowest;
-    pop @$slowest while @$slowest > $self->{slowest};
-  });
-}
-
-sub _resources {
-  my $self = shift;
-
-  $self->{map}->writer->change(sub {
-    @{$_->{workers}{$$}}{qw(utime stime maxrss)} = (getrusage)[0, 1, 2];
-
-    # macOS actually returns bytes instead of kilobytes
-    $_->{workers}{$$}{maxrss} = $_->{workers}{$$}{maxrss} * 1000 unless MACOS;
-
-    for my $id (keys %{$_->{workers}{$$}{connections}}) { _read_write($_, $id) }
-  });
+  my $self = _ignore($c);
+  $self->{board}->reset;
+  $self->_publish;
+  $c->render(json => {});
 }
 
 sub _slowest {
-  my $all = shift;
+  my ($self, $active, $time) = @_;
 
-  my @table;
-  for my $req (@{$all->{slowest}}) {
-    my $str = "$req->{method} $req->{path}";
-    $str .= "?$req->{query}"    if $req->{query};
-    $str .= " → $req->{status}" if $req->{status};
-    my $time = sprintf '%.2f', $req->{time};
-    push @table, [$time, $str, @{$req}{qw(request_id worker client started)}];
-  }
+  my $slowest = $self->{slowest};
+  if    (my $entry = $slowest->{$active->[2]}) { return if $entry->{time} >= $time }
+  elsif (keys %$slowest >= $self->{limit})     { return if !$self->{limit} || $self->{threshold} >= $time }
 
-  return \@table;
+  $self->_rank(_entry($active, $time));
 }
 
 sub _start {
   my ($self, $server, $app) = @_;
 
-  return $app->log->warn('Server not suported by Mojolicious::Plugin::Status')
+  return $app->log->warn('Server not supported by Mojolicious::Plugin::Status')
     unless $server->isa('Mojo::Server::Daemon');
 
-  # Register started workers
-  Mojo::IOLoop->next_tick(sub {
-    $self->{map}->writer->change(sub { $_->{workers}{$$} = {started => time, processed => 0} });
-  });
+  # User agents can start more servers later on
+  return if $self->{started}++;
 
-  # Remove stopped workers
-  $server->on(
-    reap => sub {
-      my ($server, $pid) = @_;
-      $self->{map}->writer->change(sub { delete $_->{workers}{$pid} });
-    }
-  ) if $server->isa('Mojo::Server::Prefork');
+  # The manager is the only process allowed to assign slots
+  my $board = $self->{board};
+  if ($server->isa('Mojo::Server::Prefork')) {
+    $server->on(
+      spawn => sub {
+        my ($server, $pid) = @_;
+        $app->log->warn("Worker $pid has no server status, size of Mojolicious::Plugin::Status is too small")
+          unless $board->assign($pid);
+      }
+    );
+    $server->on(reap => sub { $board->release(pop) });
+  }
+  else {
+    Mojo::IOLoop->next_tick(sub { $board->assign($$) });
+  }
 
-  # Collect stats
-  $app->hook(after_build_tx  => sub { $self->_tx(@_) });
   $app->hook(before_dispatch => sub { $self->_request(@_) });
-  $app->hook(after_dispatch  => sub { $self->_rendered(@_) });
-  Mojo::IOLoop->next_tick(sub { $self->_resources });
-  Mojo::IOLoop->recurring(5 => sub { $self->_resources });
+  Mojo::IOLoop->next_tick(sub { $self->_tick });
+  Mojo::IOLoop->recurring(INTERVAL, sub { $self->_tick });
 }
 
-sub _stats { {started => time, info => 0, success => 0, redirect => 0, client_error => 0, server_error => 0} }
+sub _tick {
+  my $self = shift;
 
-sub _stream {
-  my ($self, $id) = @_;
-
-  my $stream = Mojo::IOLoop->stream($id);
-  $stream->on(
-    close => sub {
-      $self->{map}->writer->change(sub { delete $_->{workers}{$$}{connections}{$id} if $_->{workers}{$$} });
-    }
-  );
-}
-
-sub _tx {
-  my ($self, $tx, $app) = @_;
-
-  $tx->on(
-    connection => sub {
-      my ($tx, $id) = @_;
-
-      my $map = $self->{map};
-      return if $map->writer->fetch->{workers}{$$}{connections}{$id};
-
-      $map->writer->change(sub {
-        $_->{workers}{$$}{connections}{$id} = {started => time, processed => 0, bytes_read => 0, bytes_written => 0};
-      });
-      $self->_stream($id);
-    }
-  );
+  # Late updates mean that something else has been blocking the event loop
+  my $now  = steady_time;
+  my $last = $self->{last};
+  $self->{board}->numbers->[LAG] = $last ? max(0, $now - $last - INTERVAL) : 0;
+  $self->{last} = $now;
+  $self->_publish;
 }
 
 1;
@@ -302,9 +337,39 @@ Mojolicious::Plugin::Status - Mojolicious server status
 
 =end html
 
-L<Mojolicious::Plugin::Status> is a L<Mojolicious> plugin providing a server status ui for L<Mojo::Server::Daemon> and
-L<Mojo::Server::Prefork>. Note that this module is B<EXPERIMENTAL> and should therefore only be used for debugging
-purposes.
+L<Mojolicious::Plugin::Status> is a L<Mojolicious> plugin providing a live server status ui for L<Mojo::Server::Daemon>
+and L<Mojo::Server::Prefork> (including L<Mojo::Server::Hypnotoad>). Note that this module is B<EXPERIMENTAL> and should
+therefore only be used for debugging purposes.
+
+Every worker process keeps its own statistics in a separate part of an anonymous mapped memory segment, so there are no
+locks, and the overhead does not depend on the number of connections. Details about active requests are only collected
+while somebody is looking at the server status ui. See L<Mojolicious::Plugin::Status::Scoreboard> for more.
+
+=head1 STATES
+
+Workers in the server status ui can be in one of three states.
+
+=head2 idle
+
+There are no active requests.
+
+=head2 active
+
+There is at least one active request, that includes WebSocket connections.
+
+=head2 blocked
+
+The event loop has not been running for more than 3 seconds, so the worker is not able to do anything else. The request
+shown is the last one that was started, which is usually the one to blame.
+
+=head1 JSON
+
+All data is also available as JSON, just append C<.json> to the path of the server status ui.
+
+  $ curl http://127.0.0.1:3000/mojo-status.json
+
+There is one list of slowest requests per worker, they are neither sorted nor merged. C<latency> contains the number of
+requests for 40 buckets, starting with 0.1 milliseconds, and growing by the square root of 2.
 
 =head1 OPTIONS
 
@@ -328,9 +393,11 @@ prefix C</mojo-status>.
 =head2 size
 
   # Mojolicious::Lite
-  plugin Status => {size => 1234};
+  plugin Status => {size => 1048576};
 
-Size of anonymous mapped memory to use for storing statistics, defaults to C<52428800> (50 MiB).
+Size of anonymous mapped memory to use for storing statistics, defaults to C<52428800> (50 MiB). Every worker needs 64
+KiB, and so does the directory, so the default is enough for 799 workers. Only memory that is actually used by workers
+counts towards the memory usage of the server.
 
 =head2 slowest
 
@@ -362,16 +429,22 @@ Licensed under the CC-SA License, Version 4.0 L<http://creativecommons.org/licen
 
 =head2 Bootstrap
 
-  Copyright (C) 2011-2018 The Bootstrap Authors.
+  Copyright (C) 2011-2026 The Bootstrap Authors.
 
 Licensed under the MIT License, L<http://creativecommons.org/licenses/MIT>.
 
 =head2 Font Awesome
 
-  Copyright (C) Dave Gandy.
+  Copyright (C) Fonticons, Inc.
 
-Licensed under the MIT License, L<http://creativecommons.org/licenses/MIT>, and the SIL OFL 1.1,
-L<http://scripts.sil.org/OFL>.
+Licensed under the CC BY 4.0 License, L<https://creativecommons.org/licenses/by/4.0/>, the SIL OFL 1.1,
+L<http://scripts.sil.org/OFL>, and the MIT License, L<http://creativecommons.org/licenses/MIT>.
+
+=head2 Vue.js
+
+  Copyright (C) 2018-present, Yuxi (Evan) You.
+
+Licensed under the MIT License, L<http://creativecommons.org/licenses/MIT>.
 
 =head1 AUTHOR
 
@@ -379,7 +452,7 @@ Sebastian Riedel, C<sri@cpan.org>.
 
 =head1 COPYRIGHT AND LICENSE
 
-Copyright (C) 2018-2021, Sebastian Riedel and others.
+Copyright (C) 2018-2026, Sebastian Riedel and others.
 
 This program is free software, you can redistribute it and/or modify it under the terms of the Artistic License version
 2.0.
